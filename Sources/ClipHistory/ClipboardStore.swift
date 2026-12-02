@@ -291,6 +291,23 @@ final class ClipboardStore {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
     }
 
+    /// Writes the current history before the process exits. The debounced
+    /// `scheduleSave` waits a second, which drops a copy made just before Quit.
+    @discardableResult
+    func saveImmediately() -> Bool {
+        pendingSave?.cancel()
+        pendingSave = nil
+        guard let plain = try? JSONEncoder().encode(items) else { return false }
+        let key = encryptionKey
+        let url = saveURL
+        var ok = false
+        // sync so terminate cannot return while the write is still queued.
+        ClipboardStore.saveQueue.sync {
+            ok = ClipboardStore.writeEncrypted(plain, key: key, to: url)
+        }
+        return ok
+    }
+
     private func flushSave() {
         pendingSave = nil
         // Snapshot on the main thread, then encrypt + write off it so a large
@@ -299,9 +316,19 @@ final class ClipboardStore {
         let key = encryptionKey
         let url = saveURL
         ClipboardStore.saveQueue.async {
-            guard let sealed = try? AES.GCM.seal(plain, using: key),
-                  let combined = sealed.combined else { return }
-            try? combined.write(to: url, options: .atomic)
+            _ = ClipboardStore.writeEncrypted(plain, key: key, to: url)
+        }
+    }
+
+    private static func writeEncrypted(_ plain: Data, key: SymmetricKey, to url: URL) -> Bool {
+        guard let sealed = try? AES.GCM.seal(plain, using: key),
+              let combined = sealed.combined else { return false }
+        do {
+            try combined.write(to: url, options: .atomic)
+            return true
+        } catch {
+            NSLog("ClipHistory: failed to write history: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -324,8 +351,10 @@ final class ClipboardStore {
         if let data  = try? Data(contentsOf: legacyURL),
            let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
             items = Array(saved.prefix(maxCount * 2))
-            flushSave()                          // re-save encrypted immediately
-            try? FileManager.default.removeItem(at: legacyURL)
+            // Remove the plaintext file only after the encrypted copy is on disk.
+            if saveImmediately() {
+                try? FileManager.default.removeItem(at: legacyURL)
+            }
         }
     }
 

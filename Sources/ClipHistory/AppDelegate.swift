@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Flush before tearing the timer down so a copy inside the debounce
+        // window is encrypted to disk instead of discarded with the process.
+        store?.saveImmediately()
         clipboardTimer?.invalidate()
         unregisterHotkey()
         if let eventHandlerRef {
