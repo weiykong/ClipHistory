@@ -1,4 +1,5 @@
 import AppKit
+import ClipHistoryCore
 import CryptoKit
 import Observation
 import Security
@@ -126,6 +127,8 @@ extension ClipItem: Codable {
 final class ClipboardStore {
     private(set) var items: [ClipItem] = []
     private var maxCount: Int
+    /// `0` disables time-based expiry. Pinned items are never expired.
+    private var expiryDays: Int
 
     var suppressNextPoll = false
 
@@ -142,16 +145,19 @@ final class ClipboardStore {
     }()
 
     // AES-GCM key stored in the Keychain — never written to disk in plaintext.
-    private let encryptionKey: SymmetricKey
+    // Nil when the key could not be read or stored. History is then kept in
+    // memory only, and the existing file is left untouched.
+    private let encryptionKey: SymmetricKey?
 
     // Pending save work item — cancelled and rescheduled on each write so
     // rapid clipboard bursts collapse into a single disk write.
     private var pendingSave: DispatchWorkItem?
 
-    init(maxCount: Int = 50) {
+    init(maxCount: Int = 50, expiryDays: Int = 0) {
         self.maxCount      = maxCount
+        self.expiryDays    = max(0, expiryDays)
         self.encryptionKey = ClipboardStore.loadOrCreateKey()
-        imageCache.countLimit = maxCount * 2
+        imageCache.countLimit = max(maxCount, 1)
         load()
     }
 
@@ -173,10 +179,10 @@ final class ClipboardStore {
 
         let pb = NSPasteboard.general
 
-        // Skip items explicitly marked as sensitive by the source app
-        // (1Password, Keychain prompts, etc. set this type on the pasteboard).
-        let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-        if pb.types?.contains(concealedType) == true { return }
+        // Skip concealed, transient, and auto-generated items (password
+        // managers, drag-and-drop, and content the user did not copy).
+        let typeNames = pb.types?.map(\.rawValue) ?? []
+        if PasteboardPrivacy.shouldIgnore(typeNames) { return }
 
         // ── 1. File URLs from Finder ──────────────────────────────────────────
         let imageExts: Set<String> = ["jpg","jpeg","png","gif","tiff","tif",
@@ -224,15 +230,21 @@ final class ClipboardStore {
 
     func updateMaxCount(_ n: Int) {
         maxCount = n
-        imageCache.countLimit = n * 2
-        trimToLimit()
+        imageCache.countLimit = max(n, 1)
+        applyRetention()
+        scheduleSave()
+    }
+
+    func updateExpiryDays(_ days: Int) {
+        expiryDays = max(0, days)
+        applyRetention()
         scheduleSave()
     }
 
     func togglePin(id: UUID) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         items[idx].pinned.toggle()
-        reorder()
+        applyRetention()
         scheduleSave()
     }
 
@@ -258,28 +270,25 @@ final class ClipboardStore {
 
     private func add(_ item: ClipItem) {
         items.insert(item, at: 0)
-        trimToLimit()
+        applyRetention()
         scheduleSave()
     }
 
-    private func trimToLimit() {
-        let pinned   = items.filter { $0.pinned }
-        let unpinned = items.filter { !$0.pinned }
-        // Both pinned and unpinned capped independently at maxCount
-        let trimmedPinned   = Array(pinned.prefix(maxCount))
-        let trimmedUnpinned = Array(unpinned.prefix(maxCount))
-        // Evict decoded images for removed items
-        let kept = Set((trimmedPinned + trimmedUnpinned).map { $0.id })
-        for item in items where !kept.contains(item.id) {
+    /// Single cap of `maxCount`. Pins are kept first; oldest unpinned clips
+    /// fill any remaining room and are the ones expiry removes.
+    private func applyRetention() {
+        let kept = HistoryRetention.limiting(
+            items,
+            maxCount: maxCount,
+            expiryDays: expiryDays,
+            isPinned: { $0.pinned },
+            date: { $0.date }
+        )
+        let keptIDs = Set(kept.map(\.id))
+        for item in items where !keptIDs.contains(item.id) {
             imageCache.removeObject(forKey: item.id as NSUUID)
         }
-        items = trimmedPinned + trimmedUnpinned
-    }
-
-    private func reorder() {
-        let pinned   = items.filter { $0.pinned }
-        let unpinned = items.filter { !$0.pinned }
-        items = pinned + unpinned
+        items = kept
     }
 
     // MARK: - Debounced save
@@ -297,8 +306,8 @@ final class ClipboardStore {
     func saveImmediately() -> Bool {
         pendingSave?.cancel()
         pendingSave = nil
+        guard let key = encryptionKey else { return false }
         guard let plain = try? JSONEncoder().encode(items) else { return false }
-        let key = encryptionKey
         let url = saveURL
         var ok = false
         // sync so terminate cannot return while the write is still queued.
@@ -312,8 +321,8 @@ final class ClipboardStore {
         pendingSave = nil
         // Snapshot on the main thread, then encrypt + write off it so a large
         // history never hitches the popup mid-animation.
+        guard let key = encryptionKey else { return }
         guard let plain = try? JSONEncoder().encode(items) else { return }
-        let key = encryptionKey
         let url = saveURL
         ClipboardStore.saveQueue.async {
             _ = ClipboardStore.writeEncrypted(plain, key: key, to: url)
@@ -338,11 +347,27 @@ final class ClipboardStore {
     // MARK: - Load (decrypts + falls back to legacy plaintext)
 
     private func load() {
+        // Without a stored key, leave every history file as it is. Writing a
+        // new ciphertext (or deleting the legacy plaintext) would make the
+        // next launch unable to read it.
+        guard let encryptionKey else { return }
+
         if let enc = try? Data(contentsOf: saveURL),
            let box = try? AES.GCM.SealedBox(combined: enc),
            let plain = try? AES.GCM.open(box, using: encryptionKey),
            let saved = try? JSONDecoder().decode([ClipItem].self, from: plain) {
-            items = Array(saved.prefix(maxCount * 2))
+            // Same AES-GCM combined blob and ClipItem JSON as previous releases.
+            // Retention may drop items that exceed the single cap; it does not
+            // change the on-disk schema.
+            let kept = HistoryRetention.limiting(
+                saved,
+                maxCount: maxCount,
+                expiryDays: expiryDays,
+                isPinned: { $0.pinned },
+                date: { $0.date }
+            )
+            items = kept
+            if kept != saved { _ = saveImmediately() }
             return
         }
 
@@ -350,7 +375,13 @@ final class ClipboardStore {
         let legacyURL = saveURL.deletingLastPathComponent().appendingPathComponent("history.json")
         if let data  = try? Data(contentsOf: legacyURL),
            let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
-            items = Array(saved.prefix(maxCount * 2))
+            items = HistoryRetention.limiting(
+                saved,
+                maxCount: maxCount,
+                expiryDays: expiryDays,
+                isPinned: { $0.pinned },
+                date: { $0.date }
+            )
             // Remove the plaintext file only after the encrypted copy is on disk.
             if saveImmediately() {
                 try? FileManager.default.removeItem(at: legacyURL)
@@ -363,7 +394,7 @@ final class ClipboardStore {
     private static let keychainService = "com.weiyuankong.cliphistory"
     private static let keychainAccount = "history-encryption-key"
 
-    private static func loadOrCreateKey() -> SymmetricKey {
+    private static func loadOrCreateKey() -> SymmetricKey? {
         let query: [CFString: Any] = [
             kSecClass:       kSecClassGenericPassword,
             kSecAttrService: keychainService,
@@ -371,25 +402,50 @@ final class ClipboardStore {
             kSecReturnData:  true,
         ]
         var result: CFTypeRef?
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-           let data = result as? Data, data.count == 32 {
-            return SymmetricKey(data: data)
-        }
+        let copyStatus = SecItemCopyMatching(query as CFDictionary, &result)
+        let read = EncryptionKeyPolicy.read(status: copyStatus, data: result as? Data)
 
-        // Generate a fresh 256-bit key and store it
-        let key     = SymmetricKey(size: .bits256)
-        let keyData = key.withUnsafeBytes { Data($0) }
-        let add: [CFString: Any] = [
-            kSecClass:            kSecClassGenericPassword,
-            kSecAttrService:      keychainService,
-            kSecAttrAccount:      keychainAccount,
-            kSecValueData:        keyData,
-            kSecAttrAccessible:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        // Delete stale entry (wrong size) before inserting
-        SecItemDelete(query as CFDictionary)
-        SecItemAdd(add as CFDictionary, nil)
-        return key
+        switch EncryptionKeyPolicy.action(for: read) {
+        case .useExisting:
+            guard let data = result as? Data, data.count == 32 else { return nil }
+            return SymmetricKey(data: data)
+
+        case .abort:
+            NSLog("ClipHistory: keychain read failed (\(copyStatus)); history file will not be rewritten this launch")
+            return nil
+
+        case .createNew(let replaceStale):
+            if replaceStale {
+                // Wrong-size item only. A failed read never reaches this branch,
+                // so a temporarily locked keychain cannot delete a good key.
+                SecItemDelete(query as CFDictionary)
+            }
+            let key     = SymmetricKey(size: .bits256)
+            let keyData = key.withUnsafeBytes { Data($0) }
+            let add: [CFString: Any] = [
+                kSecClass:            kSecClassGenericPassword,
+                kSecAttrService:      keychainService,
+                kSecAttrAccount:      keychainAccount,
+                kSecValueData:        keyData,
+                kSecAttrAccessible:   kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ]
+            let addStatus = SecItemAdd(add as CFDictionary, nil)
+            switch EncryptionKeyPolicy.plan(afterAdd: addStatus) {
+            case .useStoredKey:
+                return key
+            case .rereadExisting:
+                var again: CFTypeRef?
+                let againStatus = SecItemCopyMatching(query as CFDictionary, &again)
+                if againStatus == errSecSuccess, let data = again as? Data, data.count == 32 {
+                    return SymmetricKey(data: data)
+                }
+                NSLog("ClipHistory: keychain already has an entry we cannot use (\(addStatus)); history will not be rewritten")
+                return nil
+            case .doNotPersistHistory:
+                NSLog("ClipHistory: SecItemAdd failed (\(addStatus)); refusing to encrypt history with an unstored key")
+                return nil
+            }
+        }
     }
 }
 

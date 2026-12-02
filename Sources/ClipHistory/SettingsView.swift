@@ -28,7 +28,7 @@ struct SettingsView: View {
             }
             .padding(28)
         }
-        .frame(width: 480, height: 600)
+        .frame(width: 480, height: 680)
         .background {
             VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
                 .ignoresSafeArea()
@@ -108,7 +108,7 @@ struct SettingsView: View {
                 SettingsRow(icon: "tray.full.fill",
                             iconColor: .accentColor,
                             label: "Max Items",
-                            hint: "Oldest unpinned clips are trimmed.") {
+                            hint: "Oldest unpinned clips are trimmed first.") {
                     HStack(spacing: 12) {
                         Text("\(settings.maxItems)")
                             .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -117,6 +117,21 @@ struct SettingsView: View {
                         Stepper("", value: $settings.maxItems, in: 5...500)
                             .labelsHidden()
                     }
+                }
+
+                Divider().padding(.horizontal, 16).opacity(0.5)
+
+                SettingsRow(icon: "calendar.badge.clock",
+                            iconColor: .accentColor,
+                            label: "Delete Unpinned After",
+                            hint: "Off keeps clips until Max Items. Pinned clips stay.") {
+                    Picker("Delete unpinned after", selection: $settings.historyExpiryDays) {
+                        ForEach(expiryChoices, id: \.self) { days in
+                            Text(Self.expiryTitle(days)).tag(days)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 120)
                 }
 
                 Divider().padding(.horizontal, 16).opacity(0.5)
@@ -183,7 +198,7 @@ struct SettingsView: View {
                         .frame(width: 28, height: 28)
                         .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
 
-                    Text("Sensitive content and password managers are always ignored. You can manually exclude specific apps below.")
+                    Text("Concealed, transient, and auto-generated clipboard items are always ignored. You can also exclude specific apps below.")
                         .font(.system(size: 12, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary.opacity(0.8))
                         .fixedSize(horizontal: false, vertical: true)
@@ -264,6 +279,23 @@ struct SettingsView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
+    }
+
+    private var expiryChoices: [Int] {
+        var choices = [0, 1, 7, 30, 90]
+        if !choices.contains(settings.historyExpiryDays) {
+            choices.append(settings.historyExpiryDays)
+            choices.sort()
+        }
+        return choices
+    }
+
+    private static func expiryTitle(_ days: Int) -> String {
+        switch days {
+        case 0: return "Off"
+        case 1: return "1 day"
+        default: return "\(days) days"
+        }
     }
 
     private var footerLink: some View {

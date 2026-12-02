@@ -39,10 +39,24 @@ final class AppSettings {
         didSet { save() }
     }
 
+    /// Drop unpinned clips older than this many days. `0` means off.
+    var historyExpiryDays: Int = 0 {
+        didSet {
+            guard historyExpiryDays != oldValue else { return }
+            if historyExpiryDays < 0 {
+                historyExpiryDays = 0
+                return
+            }
+            save()
+            onHistoryExpiryChanged?(historyExpiryDays)
+        }
+    }
+
     // MARK: - Callbacks (set by AppDelegate)
 
     var onHotkeyChanged:   ((HotkeyShortcut) -> Void)?
     var onMaxItemsChanged: ((Int) -> Void)?
+    var onHistoryExpiryChanged: ((Int) -> Void)?
 
     // MARK: - Init
 
@@ -56,6 +70,7 @@ final class AppSettings {
         static let hideImages             = "hideImages"
         static let rememberScrollPosition = "rememberScrollPosition"
         static let excludedBundleIDs      = "excludedBundleIDs"
+        static let historyExpiryDays      = "historyExpiryDays"
     }
 
     private func load() {
@@ -72,6 +87,8 @@ final class AppSettings {
         if let ids = d.stringArray(forKey: Keys.excludedBundleIDs) {
             excludedBundleIDs = Set(ids)
         }
+        let expiry = d.integer(forKey: Keys.historyExpiryDays)
+        if expiry > 0 { historyExpiryDays = expiry }
 
         // Read ground-truth from the OS — don't call SMAppService again if it
         // already matches (guard in didSet prevents the redundant call).
@@ -87,6 +104,7 @@ final class AppSettings {
         d.set(hideImages,               forKey: Keys.hideImages)
         d.set(rememberScrollPosition,   forKey: Keys.rememberScrollPosition)
         d.set(Array(excludedBundleIDs), forKey: Keys.excludedBundleIDs)
+        d.set(historyExpiryDays,        forKey: Keys.historyExpiryDays)
     }
 
     // MARK: - Launch at Login
