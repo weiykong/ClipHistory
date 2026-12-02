@@ -56,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.onHistoryExpiryChanged = { [weak self] days in
             self?.store.updateExpiryDays(days)
         }
+        settings.onCheckForUpdatesEnabled = { [weak self] in
+            self?.updateChecker.checkForUpdate()
+        }
 
         setupMenuBar()
         startFrontmostAppTracking()
@@ -63,8 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         requestAccessibilityAndRegisterHotkey()
         showOnboardingIfNeeded()
 
-        // Check for updates on every launch
-        updateChecker.checkForUpdate()
+        if settings.checkForUpdates {
+            updateChecker.checkForUpdate()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

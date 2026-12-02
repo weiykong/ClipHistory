@@ -28,7 +28,7 @@ struct SettingsView: View {
             }
             .padding(28)
         }
-        .frame(width: 480, height: 680)
+        .frame(width: 480, height: 660)
         .background {
             VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
                 .ignoresSafeArea()
@@ -70,12 +70,23 @@ struct SettingsView: View {
     // MARK: - Sections
 
     private var generalSection: some View {
-        SettingsSection(title: "General", subtitle: "Launch behavior") {
+        SettingsSection(title: "General", subtitle: "Startup") {
             SettingsRow(icon: "bolt.fill",
                         iconColor: .accentColor,
                         label: "Launch at Login",
                         hint: "Start ClipHistory automatically when you log in.") {
                 Toggle("", isOn: $settings.launchAtLogin)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+
+            Divider().padding(.horizontal, 16).opacity(0.5)
+
+            SettingsRow(icon: "arrow.triangle.2.circlepath",
+                        iconColor: .accentColor,
+                        label: "Check for Updates",
+                        hint: "On launch, ask GitHub if a newer release exists. No clipboard data is sent.") {
+                Toggle("", isOn: $settings.checkForUpdates)
                     .toggleStyle(.switch)
                     .labelsHidden()
             }
