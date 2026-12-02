@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in ClipHistory is broken or loses data
+title: "bug: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. ClipHistory is in maintenance mode; a clear report is the most useful thing you can send.
+        Security issues belong in a [private advisory](https://github.com/weiykong/ClipHistory/security/advisories/new), not here.
+  - type: input
+    id: version
+    attributes:
+      label: ClipHistory version
+      description: Shown in Settings under the app name (for example 1.3.5).
+      placeholder: 1.3.5
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: 15.2
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, including the hotkey if it matters.
+      placeholder: |
+        1. Copy text in TextEdit
+        2. Press ⌘⇧V
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Accessibility permission, excluded apps, or whether Check for Updates is on. Do not paste secrets or clipboard contents you would not want public.
+    validations:
+      required: false

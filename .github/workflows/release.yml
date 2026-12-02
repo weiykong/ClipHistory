@@ -51,11 +51,25 @@ jobs:
           test "$short" = "${{ steps.version.outputs.version }}"
           test "$bundle" = "${{ steps.version.outputs.version }}"
 
+      - name: Extract changelog
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1 }
+            found && $0 ~ "^## \\[" && $0 !~ "^## \\[" ver "\\]" { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if ! grep -q . release_notes.md; then
+            echo "CHANGELOG.md has no section for ${VERSION}" >&2
+            exit 1
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: "ClipHistory ${{ steps.version.outputs.version }}"
           tag_name: ${{ github.ref_name }}
           files: dist/ClipHistory.dmg
-          generate_release_notes: true   # replaced with CHANGELOG.md once that file exists
+          body_path: release_notes.md
           fail_on_unmatched_files: true

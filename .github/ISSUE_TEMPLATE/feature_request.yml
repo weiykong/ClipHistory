@@ -1,0 +1,29 @@
+name: Feature request
+description: A small change that fits a menu-bar clipboard manager
+title: "request: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ClipHistory is intentionally small and in maintenance mode. There is no roadmap for sync, teams, or a large feature set. Requests that keep the app reliable are the ones that get considered.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: The situation you hit, not a design yet.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What do you want ClipHistory to do?
+    validations:
+      required: true
+  - type: textarea
+    id: fit
+    attributes:
+      label: Why does this belong in this app?
+      description: How it stays compatible with a single hotkey, local history, and no account.
+    validations:
+      required: true

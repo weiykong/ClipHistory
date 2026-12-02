@@ -26,12 +26,13 @@ Run `swift probe.swift` from a process that has Accessibility granted:
    view the window's initial first responder.*
 3. **Paste** — select an item, press `↵`; it lands in the target app.
 4. **Images** — copy a screenshot; the row shows a thumbnail and pastes as an image.
-5. **Concealed items** — copy a password from a password manager; it must not appear in history.
-6. **Per-app exclusion** — exclude one app, copy from it, nothing recorded.
-7. **Search + pin** — filter by content and by source app name; pinned item survives a new copy.
-8. **Persistence** — quit and relaunch; history is still there (`~/Library/Application Support/ClipHistory/history.json.enc`).
+5. **Concealed items** — copy a password from a password manager; it must not appear in history. Transient and auto-generated pasteboard items are skipped the same way.
+6. **Per-app exclusion** — exclude one app, copy from it, nothing recorded. Quit, leave an excluded app in front, relaunch: that clipboard is still ignored.
+7. **Search + pin** — filter by content and by source app name; a pinned item survives a new copy. With Max Items at 5, pinning does not allow 5 more unpinned clips on top.
+8. **Persistence** — copy something, quit within a second, relaunch. The new clip is still there (`~/Library/Application Support/ClipHistory/history.json.enc`).
 9. **Launch at Login** — toggle in Settings, verify the login item appears.
-10. **Update banner** — popup shows the banner when a newer GitHub release exists.
+10. **Update banner** — popup shows the banner when a newer GitHub release exists. Settings → Check for Updates off, relaunch: no request is required for the app to run, and the banner stays hidden.
+11. **Expiry** — Delete Unpinned After defaults to Off. Set 1 day only if you can confirm an old unpinned clip disappears and a pinned one does not.
 
 ## Known constraints
 
