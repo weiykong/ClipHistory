@@ -5,7 +5,7 @@ ClipHistory is a small macOS menu-bar app and is in maintenance mode. Bug fixes 
 ## Requirements
 
 - macOS 14 Sonoma or later
-- Xcode Command Line Tools (`xcode-select --install`), or a full Xcode with the 15.4+ toolchain CI uses
+- Xcode Command Line Tools (`xcode-select --install`), or a full Xcode. CI uses the macOS 15 runner and its default Xcode 16 toolchain. The package still declares Swift tools 5.9 and macOS 14.
 
 ## Build and test
 

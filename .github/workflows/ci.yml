@@ -9,14 +9,19 @@ on:
 jobs:
   build:
     name: Build & test
-    runs-on: macos-14
+    # macos-14 runners were retired on 2026-11-02.
+    runs-on: macos-15
 
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
+        run: |
+          # Image default is Xcode 16. The package tools version stays 5.9,
+          # so this still builds for the macOS 14 deployment target.
+          xcodebuild -version
+          swift --version
 
       - name: Swift version
         run: swift --version

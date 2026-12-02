@@ -22,7 +22,7 @@ Maintenance release. The on-disk history format is unchanged, so existing `histo
 - Optional expiry for unpinned clips (Settings → Delete Unpinned After). Off by default. Pinned clips are kept.
 - Check for Updates setting. The launch-time GitHub request stays on unless you turn it off.
 - `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, and GitHub issue templates.
-- Unit tests (`swift test`) for version comparison, pasteboard-type skipping, the history cap, excluded apps, Keychain write decisions, and hotkey-recorder arming. CI runs them. Actions are pinned to commit SHAs.
+- Unit tests (`swift test`) for version comparison, pasteboard-type skipping, the history cap, excluded apps, Keychain write decisions, and hotkey-recorder arming. CI runs them on the macOS 15 runner (`macos-14` was retired). Actions are pinned to commit SHAs.
 - One version constant, `AppVersion.current`. The DMG script and the release workflow both stamp it. The workflow writes the git tag into that constant before compiling.
 
 ## [1.3.4] - 2026-06-24
