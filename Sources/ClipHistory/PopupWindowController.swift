@@ -151,7 +151,7 @@ final class PopupWindowController {
             options:          .defaultTap,          // intercepting (events can be consumed)
             eventsOfInterest: mask,
             callback: { (_, type, cgEvent, userInfo) -> Unmanaged<CGEvent>? in
-                guard let userInfo else { return Unmanaged.passRetained(cgEvent) }
+                guard let userInfo else { return Self.passThrough(cgEvent) }
                 let ctrl = Unmanaged<PopupWindowController>
                     .fromOpaque(userInfo).takeUnretainedValue()
                 // macOS silently disables taps that are slow to respond (e.g.
@@ -187,6 +187,13 @@ final class PopupWindowController {
         tapSource = nil
     }
 
+    /// Pass the original event on. The tap already owns it and releases a
+    /// return value only when the callback hands back a different event.
+    /// `passRetained` on this same event leaks one reference per keystroke.
+    private static func passThrough(_ event: CGEvent) -> Unmanaged<CGEvent> {
+        Unmanaged.passUnretained(event)
+    }
+
     /// Called from the CGEvent tap callback (may be on any thread).
     /// Returns nil to consume the event; returns the event to pass it through.
     private func handleKeyDown(event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -196,7 +203,7 @@ final class PopupWindowController {
         // Always pass Cmd and Ctrl combos through so the OS / App A can handle
         // things like Cmd+Q, Cmd+Tab, Ctrl+C, etc.
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
-            return Unmanaged.passRetained(event)
+            return Self.passThrough(event)
         }
 
         switch keyCode {
@@ -244,7 +251,7 @@ final class PopupWindowController {
             event.keyboardGetUnicodeString(maxStringLength: 4,
                                            actualStringLength: &length,
                                            unicodeString: &unicodeChars)
-            guard length > 0 else { return Unmanaged.passRetained(event) }
+            guard length > 0 else { return Self.passThrough(event) }
 
             let typed = String(decoding: unicodeChars.prefix(length), as: Unicode.UTF16.self)
 
@@ -253,7 +260,7 @@ final class PopupWindowController {
                 guard let v = ch.unicodeScalars.first?.value else { return false }
                 return v >= 32 && v != 127
             }
-            guard !printable.isEmpty else { return Unmanaged.passRetained(event) }
+            guard !printable.isEmpty else { return Self.passThrough(event) }
 
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
