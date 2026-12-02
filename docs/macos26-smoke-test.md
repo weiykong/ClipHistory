@@ -1,4 +1,4 @@
-# macOS 26 smoke test — ClipHistory v1.3.4
+# macOS 26 smoke test — ClipHistory v1.3.5
 
 Run once per major macOS release. Takes ~10 minutes. Last run: **macOS 26.6.2 (build 25G83), Swift 6.3.3** — all pass.
 

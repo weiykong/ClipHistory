@@ -1,3 +1,4 @@
+import ClipHistoryCore
 import Foundation
 import Observation
 
@@ -7,8 +8,8 @@ import Observation
 @Observable
 final class UpdateChecker {
 
-    /// Current app version — bump this when tagging a new release.
-    static let currentVersion = "1.3.4"
+    /// Marketing version shown in Settings. Defined once in `AppVersion`.
+    static var currentVersion: String { AppVersion.current }
 
     // MARK: - Observable state
 
@@ -39,9 +40,8 @@ final class UpdateChecker {
                   let htmlURL = json["html_url"] as? String
             else { return }
 
-            let remote = tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName
-
-            if Self.isNewer(remote: remote, current: Self.currentVersion) {
+            let remote = AppVersion.normalized(tagName)
+            if AppVersion.isNewer(remote: remote, current: AppVersion.current) {
                 DispatchQueue.main.async {
                     self?.latestVersion = remote
                     self?.releaseURL    = URL(string: htmlURL)
@@ -50,18 +50,4 @@ final class UpdateChecker {
         }.resume()
     }
 
-    // MARK: - Semver comparison
-
-    /// Returns true when `remote` is strictly newer than `current`.
-    private static func isNewer(remote: String, current: String) -> Bool {
-        let r = remote.split(separator: ".").compactMap { Int($0) }
-        let c = current.split(separator: ".").compactMap { Int($0) }
-        for i in 0..<max(r.count, c.count) {
-            let rv = i < r.count ? r[i] : 0
-            let cv = i < c.count ? c[i] : 0
-            if rv > cv { return true }
-            if rv < cv { return false }
-        }
-        return false
-    }
 }

@@ -7,6 +7,15 @@ DIST="$ROOT/dist"
 APP_BUNDLE="$DIST/$APP_NAME.app"
 DMG="$DIST/$APP_NAME.dmg"
 
+# Same constant the binary compiles in (Settings header, update check).
+VERSION_FILE="$ROOT/Sources/ClipHistoryCore/AppVersion.swift"
+VERSION="$(sed -n 's/.*static let current = "\([^"]*\)".*/\1/p' "$VERSION_FILE")"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: could not read AppVersion.current from $VERSION_FILE (got '${VERSION:-}')" >&2
+    exit 1
+fi
+echo "▸ Version $VERSION"
+
 # ── 1. Release build ──────────────────────────────────────────────────────────
 echo "▸ Building release binary…"
 cd "$ROOT"
@@ -32,7 +41,7 @@ cp "$DIST/AppIcon.icns"         "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 printf 'APPL????' > "$APP_BUNDLE/Contents/PkgInfo"
 
-cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
     "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,10 +63,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <string>AppIcon</string>
 
     <key>CFBundleVersion</key>
-    <string>1.3.0</string>
+    <string>${VERSION}</string>
 
     <key>CFBundleShortVersionString</key>
-    <string>1.3.0</string>
+    <string>${VERSION}</string>
 
     <key>CFBundlePackageType</key>
     <string>APPL</string>
