@@ -43,7 +43,7 @@ If you want 200 features, use Raycast. If you want iCloud sync, use Paste. If yo
 
 ## Features
 
-- **⚡ Instant popup** — press `⌥V` from any app, your clipboard history appears at the cursor
+- **⚡ Instant popup** — press `⌘⇧V` from any app, your clipboard history appears at the cursor
 - **🖼 Text & images** — captures plain text, screenshots, images from Finder, browsers, Preview
 - **🔍 Search** — type to filter instantly; searches content and source app name
 - **📌 Pin favourites** — pinned items float to the top and are never evicted by newer copies
@@ -113,7 +113,7 @@ Requires Xcode Command Line Tools: `xcode-select --install`
 
 | Action | Shortcut |
 |---|---|
-| Open popup | `⌥V` *(customisable in Settings)* |
+| Open popup | `⌘⇧V` *(customisable in Settings)* |
 | Navigate | `↑` / `↓` |
 | Paste selected | `↵` |
 | Search | Click the search bar, then type |

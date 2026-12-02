@@ -19,7 +19,7 @@ Run `swift probe.swift` from a process that has Accessibility granted:
 
 ## Manual checklist
 
-1. **Hotkey** — press `⌥V` from Finder, a browser, and a text editor. Popup opens at the cursor.
+1. **Hotkey** — press `⌘⇧V` (the default; Command-Shift-V) from Finder, a browser, and a text editor. Popup opens at the cursor.
 2. **Hotkey change (PR #3 fix)** — Settings → recorder field. Click once, it must flip to
    "Type shortcut…", then press e.g. `⌥⌘C`. It must capture, not beep, and the new hotkey must
    open the popup. *Before the fix, the first click disarmed the recorder because AppKit made the
