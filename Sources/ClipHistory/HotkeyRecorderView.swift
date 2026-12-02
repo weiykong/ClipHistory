@@ -1,4 +1,5 @@
 import AppKit
+import ClipHistoryCore
 import SwiftUI
 
 // MARK: - AppKit recorder view
@@ -7,7 +8,8 @@ final class HotkeyRecorderNSView: NSView {
     var hotkey: HotkeyShortcut { didSet { needsDisplay = true } }
     var onChanged: (HotkeyShortcut) -> Void
 
-    private var isRecording = false { didSet { needsDisplay = true } }
+    private var arming = HotkeyRecorderArming()
+    private var isRecording: Bool { arming.isRecording }
 
     init(hotkey: HotkeyShortcut, onChanged: @escaping (HotkeyShortcut) -> Void) {
         self.hotkey = hotkey
@@ -21,22 +23,29 @@ final class HotkeyRecorderNSView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     // Recording must NOT start from becomeFirstResponder: AppKit makes this view the
-    // window's initial first responder when the settings window opens, which arms
-    // recording before any click and inverts the mouseDown toggle below (the first
-    // click then takes the stop branch, so keyDown never fires).
+    // window's initial first responder when the settings window opens, which would
+    // arm recording before any click and invert mouseDown (the first click would
+    // stop recording, so keyDown never fires and the keystroke beeps).
+    override func becomeFirstResponder() -> Bool {
+        arming.becomeFirstResponder()
+        return super.becomeFirstResponder()
+    }
+
     override func resignFirstResponder() -> Bool {
-        isRecording = false
+        arming.resignFirstResponder()
+        needsDisplay = true
         return super.resignFirstResponder()
     }
 
     // MARK: - Interaction
 
     override func mouseDown(with event: NSEvent) {
-        if isRecording {
-            window?.makeFirstResponder(nil)
-        } else {
+        let startRecording = arming.mouseDown()
+        needsDisplay = true
+        if startRecording {
             window?.makeFirstResponder(self)
-            isRecording = true
+        } else {
+            window?.makeFirstResponder(nil)
         }
     }
 

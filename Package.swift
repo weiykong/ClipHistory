@@ -14,5 +14,10 @@ let package = Package(
             dependencies: ["ClipHistoryCore"],
             path: "Sources/ClipHistory"
         ),
+        .testTarget(
+            name: "ClipHistoryTests",
+            dependencies: ["ClipHistoryCore"],
+            path: "Tests/ClipHistoryTests"
+        ),
     ]
 )

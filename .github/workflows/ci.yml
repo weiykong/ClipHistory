@@ -8,18 +8,21 @@ on:
 
 jobs:
   build:
-    name: Build & check
+    name: Build & test
     runs-on: macos-14
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
 
       - name: Swift version
         run: swift --version
+
+      - name: Test
+        run: swift test
 
       - name: Build (debug)
         run: swift build
