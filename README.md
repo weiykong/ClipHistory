@@ -71,6 +71,20 @@ Accessibility trust, `CGEvent.tapCreate`/`tapEnable`, pasteboard `changeCount` p
 
 ---
 
+## Status
+
+**Feature-complete — maintenance only.** The feature set shipped in v1.3.4 is the intended
+scope of this app; there is no roadmap. Ongoing work is limited to keeping it working on new
+macOS releases and fixing reported bugs. If you want a clipboard manager with more features,
+use Raycast or Paste — this one is deliberately small.
+
+Verified on macOS 26.6.2 (Swift 6.3.3): builds clean, and the APIs this app depends on —
+Accessibility trust, `CGEvent.tapCreate`/`tapEnable`, pasteboard `changeCount` polling,
+`org.nspasteboard.ConcealedType`, AES-256-GCM, Keychain — all behave as expected. See
+[docs/macos26-smoke-test.md](docs/macos26-smoke-test.md).
+
+---
+
 ## Install
 
 ### Homebrew (tap)
