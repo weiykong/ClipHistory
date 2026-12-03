@@ -1,7 +1,7 @@
 name: Release
 
 # Triggers when you push a version tag, e.g.:
-#   git tag v1.1.0 && git push origin v1.1.0
+#   git tag v1.3.5 && git push origin v1.3.5
 on:
   push:
     tags:
@@ -10,56 +10,69 @@ on:
 jobs:
   build-and-release:
     name: Build DMG & publish release
-    runs-on: macos-14
+    # macos-14 runners were retired on 2026-11-02.
+    runs-on: macos-15
 
     permissions:
       contents: write   # needed to create the GitHub Release
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # AppVersion.current is compiled into the binary. Stamp it from the tag
+      # before swift build. scripts/build-dmg.sh reads the same constant into
+      # CFBundleVersion and CFBundleShortVersionString.
+      - name: Stamp version from tag
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Refusing to release non semver tag: ${GITHUB_REF_NAME}" >&2
+            exit 1
+          fi
+          FILE="Sources/ClipHistoryCore/AppVersion.swift"
+          sed -i '' "s/static let current = \"[^\"]*\"/static let current = \"${VERSION}\"/" "$FILE"
+          grep -q "static let current = \"${VERSION}\"" "$FILE"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build DMG
         run: bash scripts/build-dmg.sh
 
-      # Extract "1.2.3" from the tag "v1.2.3"
-      - name: Get version
-        id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      # Bump CFBundleVersion in Info.plist inside the already-built app
-      - name: Stamp version into bundle
+      - name: Verify bundled version
         run: |
+          set -euo pipefail
           plist="dist/ClipHistory.app/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c \
-            "Set :CFBundleVersion ${{ steps.version.outputs.version }}" "$plist"
-          /usr/libexec/PlistBuddy -c \
-            "Set :CFBundleShortVersionString ${{ steps.version.outputs.version }}" "$plist"
-          # Re-sign after modifying the bundle
-          codesign --force --deep --sign - dist/ClipHistory.app
+          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+          test "$short" = "${{ steps.version.outputs.version }}"
+          test "$bundle" = "${{ steps.version.outputs.version }}"
 
-      # Rebuild the DMG with the stamped bundle
-      - name: Repack DMG
+      - name: Extract changelog
         run: |
-          rm -f dist/ClipHistory.dmg
-          STAGING="$(mktemp -d)"
-          cp -r dist/ClipHistory.app "$STAGING/"
-          ln -s /Applications "$STAGING/Applications"
-          hdiutil create \
-            -volname "ClipHistory" \
-            -srcfolder "$STAGING" \
-            -ov -format UDZO \
-            -o dist/ClipHistory.dmg
-          rm -rf "$STAGING"
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1 }
+            found && $0 ~ "^## \\[" && $0 !~ "^## \\[" ver "\\]" { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if ! grep -q . release_notes.md; then
+            echo "CHANGELOG.md has no section for ${VERSION}" >&2
+            exit 1
+          fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: "ClipHistory ${{ steps.version.outputs.version }}"
           tag_name: ${{ github.ref_name }}
           files: dist/ClipHistory.dmg
-          generate_release_notes: true   # auto-fills changelog from commits
+          body_path: release_notes.md
           fail_on_unmatched_files: true

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ClipHistoryCore
 import SwiftUI
 
 private func clipHistoryHotkeyHandler(
@@ -44,13 +45,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         settings      = AppSettings()
-        store         = ClipboardStore(maxCount: settings.maxItems)
+        store         = ClipboardStore(maxCount: settings.maxItems,
+                                       expiryDays: settings.historyExpiryDays)
         updateChecker = UpdateChecker()
         popup         = PopupWindowController(store: store, settings: settings, updateChecker: updateChecker)
 
         // Wire setting-change callbacks
         settings.onHotkeyChanged   = { [weak self] _ in self?.reRegisterHotkey() }
         settings.onMaxItemsChanged = { [weak self] n  in self?.store.updateMaxCount(n) }
+        settings.onHistoryExpiryChanged = { [weak self] days in
+            self?.store.updateExpiryDays(days)
+        }
+        settings.onCheckForUpdatesEnabled = { [weak self] in
+            self?.updateChecker.checkForUpdate()
+        }
 
         setupMenuBar()
         startFrontmostAppTracking()
@@ -58,11 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         requestAccessibilityAndRegisterHotkey()
         showOnboardingIfNeeded()
 
-        // Check for updates on every launch
-        updateChecker.checkForUpdate()
+        if settings.checkForUpdates {
+            updateChecker.checkForUpdate()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Flush before tearing the timer down so a copy inside the debounce
+        // window is encrypted to disk instead of discarded with the process.
+        store?.saveImmediately()
         clipboardTimer?.invalidate()
         unregisterHotkey()
         if let eventHandlerRef {
@@ -199,22 +211,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Clipboard polling
 
     private func startClipboardMonitoring() {
-        // Capture whatever is already on the clipboard at launch
-        store.pollClipboard(source: lastFrontmostSource)
+        // The clipboard may already hold something copied from an excluded app.
+        recordClipboardIfAllowed()
 
         var lastCount = NSPasteboard.general.changeCount
         clipboardTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             let count = NSPasteboard.general.changeCount
-            if count != lastCount {
-                lastCount = count
-                guard let self else { return }
-                let source = self.lastFrontmostSource
-                // Skip apps the user has excluded from capture.
-                if let bid = source?.bundleID,
-                   self.settings.excludedBundleIDs.contains(bid) { return }
-                self.store.pollClipboard(source: source)
-            }
+            guard count != lastCount else { return }
+            lastCount = count
+            self?.recordClipboardIfAllowed()
         }
+    }
+
+    private func recordClipboardIfAllowed() {
+        let source = lastFrontmostSource
+        guard ClipboardCapture.shouldRecord(
+            sourceBundleID: source?.bundleID,
+            excludedBundleIDs: settings.excludedBundleIDs
+        ) else { return }
+        store.pollClipboard(source: source)
     }
 
     // MARK: - Global hotkey
