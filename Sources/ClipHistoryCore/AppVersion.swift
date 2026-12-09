@@ -7,7 +7,7 @@ import Foundation
 /// `1.2.3`) before `swift build`, so the binary, the bundle, and the GitHub
 /// release cannot drift apart.
 public enum AppVersion {
-    public static let current = "1.3.5"
+    public static let current = "1.3.6"
 
     /// Strips one leading "v" or "V" so tags and bare versions compare the same.
     public static func normalized(_ version: String) -> String {

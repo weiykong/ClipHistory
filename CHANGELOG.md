@@ -2,7 +2,9 @@
 
 Notable changes to ClipHistory, newest first. The release workflow copies the matching section into the GitHub Release notes. Dates are the tag dates.
 
-## [Unreleased]
+## [1.3.6] - 2026-12-09
+
+Quality and correctness release. Images are stored and pasted at full resolution, re-copying no longer stacks duplicates, and hotkey conflicts are no longer silent. The on-disk history format is unchanged; histories saved by older releases still open, with images pasting at their stored quality.
 
 ### Changed
 
