@@ -2,6 +2,17 @@
 
 Notable changes to ClipHistory, newest first. The release workflow copies the matching section into the GitHub Release notes. Dates are the tag dates.
 
+## [Unreleased]
+
+### Changed
+
+- Images are stored at full resolution, capped at 4096 px on the longest side and 5 MB per clip, instead of a 480 px thumbnail. Pasting an image from history no longer downscales it. The popup row uses a small derived thumbnail, and histories saved by older releases still open and paste at their stored quality.
+- Re-copying a clip that is already in history moves the existing entry to the top instead of adding a duplicate. Text and images both dedupe; the entry keeps its id and pin state, and its timestamp and source app refresh to the latest copy.
+
+### Fixed
+
+- A copy made in another app within half a second of pasting from history is no longer swallowed. Paste suppression now matches the exact pasteboard `changeCount` produced by ClipHistory's own write, instead of skipping whichever poll happened to come next.
+
 ## [1.3.5] - 2026-12-02
 
 Maintenance release. The on-disk history format is unchanged, so existing `history.json.enc` files still open.

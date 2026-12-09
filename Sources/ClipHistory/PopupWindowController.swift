@@ -79,18 +79,20 @@ final class PopupWindowController {
     // MARK: - Paste
 
     func pasteItem(_ item: ClipItem) {
-        // Suppress the monitor so our own clipboard write doesn't re-insert the item.
-        store.suppressNextPoll = true
-
         let pb = NSPasteboard.general
         pb.clearContents()
 
         switch item.content {
         case .text(let text):
             pb.setString(text, forType: .string)
-        case .image(let data):
-            if let img = NSImage(data: data) { pb.writeObjects([img]) }
+        case .image(let stored):
+            // Full-resolution data, not the row thumbnail.
+            if let img = NSImage(data: stored.data) { pb.writeObjects([img]) }
         }
+
+        // Remember the changeCount our own write produced so the next poll
+        // can tell it apart from a real copy (ClipboardStore.noteSelfWrite).
+        store.noteSelfWrite(changeCount: pb.changeCount)
 
         hide()
 
