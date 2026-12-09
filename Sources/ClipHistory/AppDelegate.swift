@@ -32,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var onboardingWindow: NSWindow?
     private var onboardingDelegate = OnboardingWindowDelegate()
 
+    /// Hotkey registration outcome, shown in Settings → Shortcut.
+    let hotkeyStatus = HotkeyStatus()
+
     // MARK: - Background work
 
     private var hotkeyRef:          EventHotKeyRef?
@@ -123,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let view       = SettingsView(settings: settings, store: store,
+        let view       = SettingsView(settings: settings, store: store, hotkeyStatus: hotkeyStatus,
                                      onReopenOnboarding: { [weak self] in
                                          self?.settingsWindow?.orderOut(nil)
                                          UserDefaults.standard.removeObject(forKey: Self.onboardingDoneKey)
@@ -241,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func reRegisterHotkey() {
-        installHotkeyHandlerIfNeeded()
+        guard installHotkeyHandlerIfNeeded() else { return }
         unregisterHotkey()
 
         let hotkeyID = EventHotKeyID(signature: Self.hotkeySignature, id: Self.hotkeyID)
@@ -256,7 +259,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if status != noErr {
             NSLog("ClipHistory failed to register hotkey: \(status)")
+            hotkeyStatus.registrationError = Self.registrationErrorMessage(for: status)
+        } else {
+            hotkeyStatus.registrationError = nil
         }
+    }
+
+    /// Carbon publishes no named "hotkey already registered" error, so the
+    /// likeliest cause — another app owns the combination — goes in the
+    /// message, with the raw status code for anyone debugging.
+    private static func registrationErrorMessage(for status: OSStatus) -> String {
+        if status == paramErr {
+            return "That shortcut could not be registered (invalid key or modifier, error \(status)). Try a different combination."
+        }
+        return "This shortcut could not be registered — another app may already use it, so the popup will not open (error \(status)). Pick a different combination."
     }
 
     fileprivate func showPopupFromHotkey() {
@@ -265,8 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func installHotkeyHandlerIfNeeded() {
-        guard eventHandlerRef == nil else { return }
+    @discardableResult
+    private func installHotkeyHandlerIfNeeded() -> Bool {
+        guard eventHandlerRef == nil else { return true }
 
         var eventType = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
@@ -284,7 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if status != noErr {
             NSLog("ClipHistory failed to install hotkey handler: \(status)")
+            hotkeyStatus.registrationError = "ClipHistory could not install its keyboard handler (error \(status)); the shortcut will not work."
+            return false
         }
+        return true
     }
 
     private func unregisterHotkey() {

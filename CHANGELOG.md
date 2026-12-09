@@ -13,6 +13,10 @@ Notable changes to ClipHistory, newest first. The release workflow copies the ma
 
 - A copy made in another app within half a second of pasting from history is no longer swallowed. Paste suppression now matches the exact pasteboard `changeCount` produced by ClipHistory's own write, instead of skipping whichever poll happened to come next.
 
+### Added
+
+- A conflicting global shortcut no longer fails silently. If another app owns the popup shortcut, or the keyboard handler cannot be installed, Settings → Shortcut shows a warning with the registration error instead of only a console log.
+
 ## [1.3.5] - 2026-12-02
 
 Maintenance release. The on-disk history format is unchanged, so existing `history.json.enc` files still open.
