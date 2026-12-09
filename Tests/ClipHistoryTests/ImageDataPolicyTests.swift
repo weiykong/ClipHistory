@@ -11,10 +11,10 @@ final class ImageDataPolicyTests: XCTestCase {
         bytes[8] = 0; bytes[9] = 0; bytes[10] = 0; bytes[11] = 13  // chunk length
         bytes[12] = 0x49; bytes[13] = 0x48; bytes[14] = 0x44; bytes[15] = 0x52  // "IHDR"
         func put(_ value: UInt32, at offset: Int) {
-            bytes[offset]     = UInt8(value >> 24)
-            bytes[offset + 1] = UInt8(value >> 16)
-            bytes[offset + 2] = UInt8(value >> 8)
-            bytes[offset + 3] = UInt8(value)
+            bytes[offset]     = UInt8(truncatingIfNeeded: value >> 24)
+            bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
+            bytes[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
+            bytes[offset + 3] = UInt8(truncatingIfNeeded: value)
         }
         put(width, at: 16)
         put(height, at: 20)
