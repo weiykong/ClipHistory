@@ -25,13 +25,33 @@ struct SourceApp: Codable, Equatable {
 
 // MARK: - Content kind
 
+/// One stored image. `data` is what gets written back to the pasteboard on
+/// paste (full resolution, within `ImageDataPolicy` caps). `thumbnail` is an
+/// optional small PNG for the popup row; when nil it is derived from `data`
+/// on first display.
+struct StoredImage: Codable {
+    let data:      Data
+    let thumbnail: Data?
+
+    init(data: Data, thumbnail: Data? = nil) {
+        self.data      = data
+        self.thumbnail = thumbnail
+    }
+}
+
+extension StoredImage: Equatable {
+    /// Two stored images are the same clip when their stored bytes match;
+    /// the thumbnail is derived, never a separate identity.
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.data == rhs.data }
+}
+
 enum ClipContent: Equatable {
     case text(String)
-    case image(Data)    // PNG thumbnail (≤ 480 px on longest side)
+    case image(StoredImage)
 }
 
 extension ClipContent: Codable {
-    private enum CK: String, CodingKey { case type, text, imageData }
+    private enum CK: String, CodingKey { case type, text, imageData, imageThumbnail }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CK.self)
@@ -39,18 +59,28 @@ extension ClipContent: Codable {
         case .text(let t):
             try c.encode("text",  forKey: .type)
             try c.encode(t,       forKey: .text)
-        case .image(let d):
+        case .image(let img):
             try c.encode("image", forKey: .type)
-            try c.encode(d,       forKey: .imageData)
+            try c.encode(img.data,      forKey: .imageData)
+            if let thumb = img.thumbnail {
+                try c.encode(thumb, forKey: .imageThumbnail)
+            }
         }
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CK.self)
         switch try c.decode(String.self, forKey: .type) {
-        case "text":  self = .text(try c.decode(String.self, forKey: .text))
-        case "image": self = .image(try c.decode(Data.self, forKey: .imageData))
-        default:      throw DecodingError.dataCorruptedError(forKey: .type, in: c,
+        case "text":
+            self = .text(try c.decode(String.self, forKey: .text))
+        case "image":
+            // Older releases stored a ≤480 px thumbnail in `imageData`. Those
+            // still decode; they simply paste at their stored quality.
+            let data  = try c.decode(Data.self, forKey: .imageData)
+            let thumb = try? c.decode(Data.self, forKey: .imageThumbnail)
+            self = .image(StoredImage(data: data, thumbnail: thumb))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: c,
                           debugDescription: "Unknown ClipContent type")
         }
     }
@@ -61,8 +91,10 @@ extension ClipContent: Codable {
 struct ClipItem: Identifiable, Equatable {
     let id:        UUID
     let content:   ClipContent
-    let date:      Date
-    let sourceApp: SourceApp?
+    /// Refreshed to "now" when an identical clip is re-copied (see `add(_:)`).
+    var date:      Date
+    /// Refreshed to the most recent source when a clip is re-copied.
+    var sourceApp: SourceApp?
     var pinned:    Bool
 
     init(content: ClipContent, date: Date = .now, sourceApp: SourceApp? = nil, pinned: Bool = false) {
@@ -130,7 +162,15 @@ final class ClipboardStore {
     /// `0` disables time-based expiry. Pinned items are never expired.
     private var expiryDays: Int
 
-    var suppressNextPoll = false
+    /// The `changeCount` produced by ClipHistory's own paste write. A poll
+    /// that sees exactly this count is our write echoing back, not a user
+    /// copy. Keyed on the count instead of a "skip the next poll" flag, so a
+    /// copy made in another app right after a paste is still recorded.
+    private var selfWriteChangeCount: Int?
+
+    func noteSelfWrite(changeCount: Int) {
+        selfWriteChangeCount = changeCount
+    }
 
     // Decoded-image cache — avoids re-inflating PNG bytes on every render pass.
     // Keyed by item UUID so entries are automatically orphaned when items are evicted.
@@ -166,18 +206,25 @@ final class ClipboardStore {
     func cachedImage(for item: ClipItem) -> NSImage? {
         let key = item.id as NSUUID
         if let hit = imageCache.object(forKey: key) { return hit }
-        guard case .image(let data) = item.content,
-              let img = NSImage(data: data) else { return nil }
-        imageCache.setObject(img, forKey: key)
-        return img
+        guard case .image(let stored) = item.content,
+              let decoded = NSImage(data: stored.thumbnail ?? stored.data) else { return nil }
+        // Cache a small copy: a 4096 px original must never sit decoded in
+        // memory next to every other row. Rows draw at 48×32 pt, so 480 px
+        // is already generous.
+        let image = decoded.downscaledCopy(maxSide: ImageDataPolicy.thumbnailMaxSide) ?? decoded
+        imageCache.setObject(image, forKey: key)
+        return image
     }
 
     // MARK: - Public API
 
     func pollClipboard(source: SourceApp? = nil) {
-        if suppressNextPoll { suppressNextPoll = false; return }
-
         let pb = NSPasteboard.general
+
+        // Our own paste write echoes back as a pasteboard change; skip it
+        // (see noteSelfWrite). Everything else — including a copy made in
+        // another app a moment after the paste — is recorded.
+        if let selfWrite = selfWriteChangeCount, pb.changeCount == selfWrite { return }
 
         // Skip concealed, transient, and auto-generated items (password
         // managers, drag-and-drop, and content the user did not copy).
@@ -192,8 +239,8 @@ final class ClipboardStore {
             options: [.urlReadingFileURLsOnly: true]
         ) as? [URL], !urls.isEmpty {
             for url in urls where imageExts.contains(url.pathExtension.lowercased()) {
-                if let img = NSImage(contentsOf: url), let thumb = img.pngThumbnail() {
-                    add(ClipItem(content: .image(thumb), sourceApp: source))
+                if let img = NSImage(contentsOf: url), let stored = storedImage(from: img) {
+                    add(ClipItem(content: .image(stored), sourceApp: source))
                     return
                 }
             }
@@ -206,18 +253,30 @@ final class ClipboardStore {
         // text means cell content stays editable when pasted into a text editor.
         let pasteboardHasText = pb.string(forType: .string)
             .map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        if !pasteboardHasText,
-           let imgs = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
-           let img  = imgs.first(where: { $0.isValid }),
-           let thumb = img.pngThumbnail() {
-            add(ClipItem(content: .image(thumb), sourceApp: source))
-            return
+        if !pasteboardHasText {
+            // Fast path: the pasteboard already carries PNG bytes within the
+            // storage caps — screenshots and browsers usually do. Store the
+            // original untouched: no decode, no re-encode. The row thumbnail
+            // is derived lazily on first display.
+            if let png = pb.data(forType: .png), ImageDataPolicy.canStoreAsIs(png) {
+                add(ClipItem(content: .image(StoredImage(data: png)), sourceApp: source))
+                return
+            }
+            // Otherwise decode whatever representation the app provided and
+            // re-encode within the caps.
+            if let imgs = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
+               let img  = imgs.first(where: { $0.isValid }),
+               let stored = storedImage(from: img) {
+                add(ClipItem(content: .image(stored), sourceApp: source))
+                return
+            }
         }
 
         // ── 3. Text ───────────────────────────────────────────────────────────
+        // Dedupe lives in add(_:) so re-copies anywhere in the list move the
+        // existing clip to the top instead of stacking duplicates.
         guard let text = pb.string(forType: .string),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              text != items.first?.textContent
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
         add(ClipItem(content: .text(text), sourceApp: source))
     }
@@ -269,9 +328,42 @@ final class ClipboardStore {
     // MARK: - Private helpers
 
     private func add(_ item: ClipItem) {
+        // Re-copying content that is already stored moves the existing clip
+        // to the top instead of inserting a duplicate. The item keeps its id
+        // (so its image-cache entry stays valid) and its pin state; the
+        // timestamp and source app are refreshed to this copy.
+        if let idx = items.firstIndex(where: { $0.content == item.content }) {
+            items[idx].date      = item.date
+            items[idx].sourceApp = item.sourceApp
+            let existing = items.remove(at: idx)
+            items.insert(existing, at: 0)
+            scheduleSave()
+            return
+        }
         items.insert(item, at: 0)
         applyRetention()
         scheduleSave()
+    }
+
+    /// Re-encode a decoded image within the storage caps: pixels are brought
+    /// under `maxStoredPixelsPerSide` first, then the PNG is shrunk further
+    /// until it fits the byte cap. Returns nil only when the image cannot be
+    /// encoded at all.
+    private func storedImage(from img: NSImage) -> StoredImage? {
+        let dims = img.pixelDimensions
+        guard dims.width > 0, dims.height > 0 else { return nil }
+        let longest = max(dims.width, dims.height)
+        var scale = ImageDataPolicy.downscaleFactor(width: dims.width, height: dims.height)
+        for _ in 0..<6 {
+            let side = max(1, Int(CGFloat(longest) * scale))
+            guard let data = img.pngData(maxSide: CGFloat(side)) else { return nil }
+            if data.count <= ImageDataPolicy.maxStoredBytes {
+                return StoredImage(data: data)
+            }
+            scale *= 0.7
+        }
+        NSLog("ClipHistory: image exceeded \\(ImageDataPolicy.maxStoredBytes) bytes after shrinking; not stored")
+        return nil
     }
 
     /// Single cap of `maxCount`. Pins are kept first; oldest unpinned clips
@@ -449,27 +541,51 @@ final class ClipboardStore {
     }
 }
 
-// MARK: - NSImage thumbnail helper
+// MARK: - NSImage helpers
 
 private extension NSImage {
-    func pngThumbnail(maxDimension: CGFloat = 480) -> Data? {
-        var pixW = representations.map(\.pixelsWide).max() ?? 0
-        var pixH = representations.map(\.pixelsHigh).max() ?? 0
-        if pixW == 0 { pixW = Int(size.width)  }
-        if pixH == 0 { pixH = Int(size.height) }
-        guard pixW > 0, pixH > 0 else { return nil }
+    /// Pixel dimensions from the largest representation, falling back to the
+    /// point size when no representation reports pixels (e.g. PDF-backed).
+    var pixelDimensions: (width: Int, height: Int) {
+        let w = representations.map(\.pixelsWide).max() ?? 0
+        let h = representations.map(\.pixelsHigh).max() ?? 0
+        if w > 0, h > 0 { return (w, h) }
+        return (Int(size.width), Int(size.height))
+    }
 
-        let scale = min(maxDimension / CGFloat(pixW), maxDimension / CGFloat(pixH), 1.0)
-        let newW  = max(1, Int(floor(CGFloat(pixW) * scale)))
-        let newH  = max(1, Int(floor(CGFloat(pixH) * scale)))
+    /// PNG bytes with the longest side capped at `maxSide` (never upscaled).
+    func pngData(maxSide: CGFloat) -> Data? {
+        let dims = pixelDimensions
+        guard dims.width > 0, dims.height > 0, maxSide >= 1 else { return nil }
 
-        let thumb = NSImage(size: NSSize(width: newW, height: newH), flipped: false) { [self] rect in
+        let scale = min(maxSide / CGFloat(dims.width), maxSide / CGFloat(dims.height), 1.0)
+        let newW  = max(1, Int(floor(CGFloat(dims.width) * scale)))
+        let newH  = max(1, Int(floor(CGFloat(dims.height) * scale)))
+
+        let resized = NSImage(size: NSSize(width: newW, height: newH), flipped: false) { [self] rect in
             self.draw(in: rect)
             return true
         }
 
-        guard let tiff   = thumb.tiffRepresentation,
+        guard let tiff   = resized.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
         return bitmap.representation(using: .png, properties: [.compressionFactor: 0.85])
+    }
+
+    /// A drawing-backed copy capped at `maxSide`; returns self when already
+    /// within bounds. Used to keep the decoded-image cache small.
+    func downscaledCopy(maxSide: CGFloat) -> NSImage? {
+        let dims = pixelDimensions
+        guard dims.width > 0, dims.height > 0 else { return nil }
+        let longest = max(dims.width, dims.height)
+        guard CGFloat(longest) > maxSide else { return self }
+
+        let scale = maxSide / CGFloat(longest)
+        let newW  = max(1, Int(CGFloat(dims.width) * scale))
+        let newH  = max(1, Int(CGFloat(dims.height) * scale))
+        return NSImage(size: NSSize(width: newW, height: newH), flipped: false) { [self] rect in
+            self.draw(in: rect)
+            return true
+        }
     }
 }

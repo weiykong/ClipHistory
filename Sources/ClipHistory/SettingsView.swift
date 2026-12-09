@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     let store:    ClipboardStore
+    let hotkeyStatus: HotkeyStatus
     var onReopenOnboarding: (() -> Void)?
 
     @State private var showClearAlert = false
@@ -109,6 +110,22 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary.opacity(0.5))
                     .padding(.horizontal, 16)
                     .padding(.bottom, 14)
+
+                if let error = hotkeyStatus.registrationError {
+                    Divider().padding(.horizontal, 16).opacity(0.5)
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.orange)
+                            .padding(.top, 1)
+                        Text(error)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
             }
         }
     }

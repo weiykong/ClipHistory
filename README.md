@@ -44,7 +44,8 @@ If you want 200 features, use Raycast. If you want iCloud sync, use Paste. If yo
 ## Features
 
 - **⚡ Instant popup** — press `⌘⇧V` from any app, your clipboard history appears at the cursor
-- **🖼 Text & images** — captures plain text, screenshots, images from Finder, browsers, Preview
+- **🖼 Text & images** — captures plain text, screenshots, images from Finder, browsers, Preview; images are stored at full resolution (capped at 4096 px / 5 MB) and paste back at quality
+- **🔁 No duplicates** — re-copying the same text or image moves it to the top instead of stacking copies
 - **🔍 Search** — type to filter instantly; searches content and source app name
 - **📌 Pin favourites** — pinned items float to the top and are kept ahead of unpinned clips. New copies do not push them out unless pinned clips themselves pass Max Items
 - **↩ Remember position** — optional. Reopen the popup on the row you left, instead of jumping to the newest clip
